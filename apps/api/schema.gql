@@ -1,0 +1,386 @@
+# ------------------------------------------------------
+# THIS FILE WAS AUTOMATICALLY GENERATED (DO NOT MODIFY)
+# ------------------------------------------------------
+
+"""Готовность к предложениям."""
+enum Availability {
+  """Сейчас не ищу"""
+  CLOSED
+
+  """Рассматриваю точечно"""
+  CONSIDERING
+
+  """Открыт к предложениям"""
+  OPEN
+}
+
+"""
+Обезличенная статистика визитки. Ни IP, ни cookie не хранятся — только счётчики событий.
+"""
+type CardStats {
+  """Сколько раз отрисовали QR-код."""
+  qrRenders: Int!
+
+  """Сколько раз скачали PDF-резюме."""
+  resumeDownloads: Int!
+
+  """Сколько раз скачали .vcf."""
+  vcardDownloads: Int!
+
+  """Просмотры визитки."""
+  views: Int!
+}
+
+"""Подтверждение приёма сообщения."""
+type ContactReceipt {
+  createdAt: DateTime!
+
+  """Идентификатор обращения — можно назвать при переписке."""
+  id: String!
+
+  """Текст подтверждения в языке сообщения."""
+  message: String!
+}
+
+"""Всё содержимое визитки в одной локали, за один запрос."""
+type Cv {
+  education: [Education!]!
+
+  """Момент сборки ответа — удобно для отладки кэша."""
+  generatedAt: DateTime!
+  languages: [LanguageSkill!]!
+
+  """Локаль, в которой отдан контент."""
+  locale: Locale!
+  profile: Profile!
+  projects(featuredOnly: Boolean! = false): [Project!]!
+  research: [Research!]!
+  skills: [SkillCategory!]!
+}
+
+"""
+A date-time string at UTC, such as 2019-12-03T09:54:33Z, compliant with the date-time format.
+"""
+scalar DateTime
+
+"""Образование в запрошенной локали."""
+type Education {
+  degree: String!
+  faculty: String
+  fromYear: Int
+  id: ID!
+  key: String!
+  note: String
+  order: Int!
+  org: String!
+  toYear: Int
+  url: String
+}
+
+"""Тезис исследования: заголовок и раскрытие."""
+type Highlight {
+  body: String!
+  order: Int!
+  title: String!
+}
+
+"""Владение языком."""
+type LanguageSkill {
+  """ISO 639-1."""
+  code: String!
+  id: ID!
+
+  """CEFR или «native»."""
+  level: String!
+  name: String!
+  note: String
+  order: Int!
+}
+
+"""Язык контента. RU — язык по умолчанию и запасной вариант."""
+enum Locale {
+  EN
+  RU
+}
+
+"""Витринная цифра проекта: «≈10 000» + «пользователей»."""
+type Metric {
+  """Подпись под числом."""
+  label: String!
+
+  """Само число или диапазон в готовом к показу виде."""
+  value: String!
+}
+
+type Mutation {
+  """
+  Отметить просмотр визитки. Вызывается один раз за сессию на клиенте; ничего, кроме типа события и локали, не сохраняется.
+  """
+  registerCardView(
+    """Язык контента. Если перевода нет — вернётся русская версия."""
+    locale: Locale! = RU
+    source: String
+  ): Boolean!
+
+  """Отправить сообщение владельцу визитки."""
+  sendMessage(input: SendMessageInput!): ContactReceipt!
+}
+
+"""Профиль специалиста в запрошенной локали."""
+type Profile {
+  """Полных лет на момент запроса."""
+  age: Int!
+  availability: Availability!
+  availabilityNote: String!
+
+  """Дата рождения. Возраст считается на лету — см. `age`."""
+  birthDate: DateTime!
+  email: String!
+
+  """«Александр Лукин»"""
+  fullName: String!
+  githubUrl: String!
+
+  """«Full-Stack разработчик»"""
+  headline: String!
+  id: ID!
+  location: String!
+
+  """Абсолютный URL портрета."""
+  photoUrl: String!
+
+  """Абсолютный URL PDF-резюме в текущей локали."""
+  resumeUrl: String!
+  seniority: String!
+  slug: String!
+  socials: [SocialLink!]!
+  stats: [ProfileStat!]!
+
+  """Блок «о себе»."""
+  summary: String!
+
+  """Строка-крючок под именем."""
+  tagline: String!
+  telegram: String!
+
+  """Абсолютный URL файла .vcf для текущей локали."""
+  vcardUrl: String!
+  websiteUrl: String
+
+  """Крупный вордмарк первого экрана: «ЛУКИН»."""
+  wordmark: String!
+}
+
+"""Число для первого экрана — то, что читается за три секунды."""
+type ProfileStat {
+  id: ID!
+  key: String!
+  label: String!
+  order: Int!
+  value: String!
+}
+
+"""Проект в запрошенной локали."""
+type Project {
+  """Развёрнутое описание."""
+  body: String!
+  featured: Boolean!
+  highlights: [String!]!
+  id: ID!
+  kind: ProjectKind!
+  metrics: [Metric!]!
+  order: Int!
+
+  """Исходники."""
+  repoUrl: String
+
+  """Роль в проекте."""
+  role: String!
+  slug: String!
+
+  """Технологический стек."""
+  stack: [String!]!
+
+  """Одно предложение для карточки."""
+  summary: String!
+  title: String!
+
+  """Живая версия."""
+  url: String
+  year: Int
+}
+
+"""Тип проекта."""
+enum ProjectKind {
+  """Open source"""
+  OSS
+
+  """Продукт с живыми пользователями"""
+  PRODUCT
+
+  """Исследовательский"""
+  RESEARCH
+
+  """Собственный проект"""
+  SIDE
+}
+
+type Query {
+  """Счётчики визитки. Без персональных данных."""
+  cardStats: CardStats!
+
+  """
+  Корень визитки. Поля резолвятся лениво: запрашивайте только нужные блоки — в базу уйдут запросы ровно за ними.
+  """
+  cv(
+    """Язык контента. Если перевода нет — вернётся русская версия."""
+    locale: Locale! = RU
+  ): Cv!
+
+  """Образование."""
+  education(
+    """Язык контента. Если перевода нет — вернётся русская версия."""
+    locale: Locale! = RU
+  ): [Education!]!
+
+  """Владение языками."""
+  languages(
+    """Язык контента. Если перевода нет — вернётся русская версия."""
+    locale: Locale! = RU
+  ): [LanguageSkill!]!
+
+  """Профиль специалиста: кто, чем занимается, как связаться."""
+  profile(
+    """Язык контента. Если перевода нет — вернётся русская версия."""
+    locale: Locale! = RU
+  ): Profile!
+
+  """Один проект по slug."""
+  project(
+    """Язык контента. Если перевода нет — вернётся русская версия."""
+    locale: Locale! = RU
+    slug: String!
+  ): Project!
+
+  """Проекты — сначала избранные, затем по порядку."""
+  projects(
+    """Только витринные проекты."""
+    featuredOnly: Boolean! = false
+
+    """Язык контента. Если перевода нет — вернётся русская версия."""
+    locale: Locale! = RU
+  ): [Project!]!
+
+  """Исследовательские работы."""
+  research(
+    """Язык контента. Если перевода нет — вернётся русская версия."""
+    locale: Locale! = RU
+  ): [Research!]!
+
+  """Навыки, сгруппированные по категориям."""
+  skills(
+    """Язык контента. Если перевода нет — вернётся русская версия."""
+    locale: Locale! = RU
+  ): [SkillCategory!]!
+}
+
+"""Исследовательская работа в запрошенной локали."""
+type Research {
+  abstract: String!
+
+  """Артефакт: прототип, модель, отчёт."""
+  artifact: String
+
+  """Личный вклад — то, что отделяет автора от команды."""
+  contribution: String!
+  highlights: [Highlight!]!
+  id: ID!
+
+  """Ведущий исследователь."""
+  lead: String
+  order: Int!
+  outcome: String
+
+  """Роль в работе."""
+  role: String!
+  slug: String!
+  subtitle: String!
+  title: String!
+  url: String
+  year: Int!
+}
+
+"""Сообщение из формы обратной связи."""
+input SendMessageInput {
+  company: String
+  email: String!
+  locale: Locale! = RU
+  message: String!
+  name: String!
+
+  """Служебное поле. Всегда оставляйте пустым."""
+  website: String
+}
+
+"""Технология. Название — имя собственное, поэтому не переводится."""
+type Skill {
+  id: ID!
+  level: SkillLevel!
+  name: String!
+  order: Int!
+
+  """Год начала работы с технологией."""
+  since: Int
+
+  """Полных лет с технологией на момент запроса. Считается из `since`."""
+  years: Int
+}
+
+"""Группа навыков: «Языки», «Бэкенд», «Инфраструктура»."""
+type SkillCategory {
+  id: ID!
+  key: String!
+  label: String!
+  order: Int!
+  skills: [Skill!]!
+}
+
+"""
+Честная градация владения технологией — без процентов на прогресс-баре.
+"""
+enum SkillLevel {
+  """Ежедневный инструмент"""
+  CORE
+
+  """Знаком"""
+  FAMILIAR
+
+  """Уверенно"""
+  STRONG
+
+  """Рабочий уровень"""
+  WORKING
+}
+
+"""Тип контакта."""
+enum SocialKind {
+  EMAIL
+  GITHUB
+  LINKEDIN
+  OTHER
+  TELEGRAM
+  WEBSITE
+}
+
+"""Способ связи. Порядок задаётся владельцем профиля."""
+type SocialLink {
+  """Ник или адрес в человекочитаемом виде."""
+  handle: String!
+  id: ID!
+  kind: SocialKind!
+
+  """Название площадки: «GitHub», «Telegram»."""
+  label: String!
+  order: Int!
+  url: String!
+}

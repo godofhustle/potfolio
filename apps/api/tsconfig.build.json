@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // Без явного rootDir tsc берёт общий корень всех входных файлов и кладёт
+    // результат в dist/src — nest start и Dockerfile ожидают dist/main.js.
+    "rootDir": "./src"
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "test", "dist", "**/*spec.ts", "prisma", "prisma.config.ts"]
+}

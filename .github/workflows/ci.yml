@@ -1,0 +1,150 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Новый пуш в ту же ветку отменяет предыдущий прогон: незачем ждать проверку кода,
+# который уже переписан.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '22.14.0'
+  PNPM_VERSION: '10.10.0'
+
+jobs:
+  # ── Статические проверки: быстрые, база не нужна ────────────────────────────
+  static:
+    name: Типы, линт, формат, доступность
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Сгенерировать клиент Prisma
+        run: pnpm db:generate
+
+      - name: Типы GraphQL-операций
+        run: pnpm codegen
+
+      - name: Форматирование
+        run: pnpm format:check
+
+      - name: Линт
+        run: pnpm lint
+
+      - name: Типы
+        run: pnpm typecheck
+
+      - name: Контраст палитры (WCAG AA)
+        run: pnpm check:contrast
+
+      - name: Покрытие шрифтов OG-картинки
+        run: pnpm check:fonts
+
+  # ── Тесты: юнит без базы, сквозные — с настоящим PostgreSQL ─────────────────
+  test:
+    name: Тесты
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: cv
+          POSTGRES_PASSWORD: cv
+          POSTGRES_DB: cv_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cv -d cv_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://cv:cv@localhost:5432/cv_test?schema=public
+      NODE_ENV: test
+      CONTACT_HASH_SALT: ci-salt
+      PUBLIC_WEB_URL: http://localhost:3000
+      PUBLIC_API_URL: http://localhost:4000
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm db:generate
+
+      - name: Юнит-тесты
+        run: pnpm --filter @cv/api test
+
+      - name: Миграции и контент
+        run: |
+          pnpm --filter @cv/api db:migrate:deploy
+          pnpm --filter @cv/api db:seed
+
+      - name: Сквозные тесты API
+        run: pnpm --filter @cv/api test:e2e
+
+      # Сквозные тесты поднимают настоящее приложение, а оно на старте
+      # перегенерирует SDL из TypeScript-классов. Значит, к этому моменту файл
+      # в рабочей копии — актуальный. Если он разошёлся с закоммиченным,
+      # контракт между API и витриной изменился молча.
+      - name: Схема GraphQL не разошлась с кодом
+        run: |
+          if ! git diff --exit-code apps/api/schema.gql; then
+            echo "::error file=apps/api/schema.gql::SDL устарел. Запустите API локально и закоммитьте apps/api/schema.gql."
+            exit 1
+          fi
+
+  # ── Docker: образы должны собираться ───────────────────────────────────────
+  docker:
+    name: Сборка образов
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Образ API
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          target: runner
+          push: false
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Образ витрины
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          target: runner
+          push: false
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web

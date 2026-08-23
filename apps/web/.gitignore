@@ -1,0 +1,17 @@
+# Next.js build
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# тесты
+coverage/
+
+# env-файлы
+.env
+.env.*
+!.env.example
+
+# деплой
+.vercel/

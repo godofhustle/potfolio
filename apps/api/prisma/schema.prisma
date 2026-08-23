@@ -1,0 +1,392 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  Цифровая визитка — схема данных
+//
+//  Модель локализации: сущность + таблица переводов `<Entity>Translation`
+//  с уникальным ключом (entityId, locale). Так контент любой сущности
+//  добавляется без миграции схемы и без «полей-близнецов» titleRu/titleEn.
+//
+//  Value-объекты (буллеты, метрики), которые не имеют самостоятельного
+//  жизненного цикла и всегда рендерятся вместе с родительским переводом,
+//  хранятся внутри перевода (String[] / Json) и валидируются zod-схемой
+//  на границе (seed + резолвер). Сущности с собственным ID — отдельными
+//  таблицами. Это осознанная граница, а не смешение стилей.
+// ─────────────────────────────────────────────────────────────────────────────
+
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  runtime                = "nodejs"
+  moduleFormat           = "cjs"
+  generatedFileExtension = "ts"
+  importFileExtension    = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ── Перечисления ─────────────────────────────────────────────────────────────
+
+enum Locale {
+  RU
+  EN
+}
+
+/// Статус готовности к работе — управляет плашкой в шапке визитки.
+enum Availability {
+  OPEN /// открыт к предложениям
+  CONSIDERING /// рассматриваю точечно
+  CLOSED /// closed
+}
+
+enum ProjectKind {
+  PRODUCT /// продукт с живыми пользователями
+  SIDE /// собственный проект
+  RESEARCH /// исследовательский
+  OSS /// open source
+}
+
+enum SocialKind {
+  GITHUB
+  TELEGRAM
+  EMAIL
+  WEBSITE
+  LINKEDIN
+  OTHER
+}
+
+/// Честная градация вместо «85 %» на прогресс-баре: рекрутеры читают её быстрее,
+/// а разработчик не обещает лишнего.
+enum SkillLevel {
+  CORE /// ежедневный инструмент
+  STRONG /// уверенно
+  WORKING /// рабочий уровень
+  FAMILIAR /// знаком
+}
+
+enum ContactStatus {
+  NEW
+  READ
+  ARCHIVED
+  SPAM
+}
+
+/// События визитки — что именно сделал посетитель.
+enum CardEventType {
+  VIEW
+  VCARD_DOWNLOAD
+  QR_RENDER
+  RESUME_DOWNLOAD
+}
+
+// ── Профиль ──────────────────────────────────────────────────────────────────
+
+model Profile {
+  id             String       @id @default(cuid())
+  /// Один активный профиль на инсталляцию; slug оставляет дверь для «второго я».
+  slug           String       @unique
+  birthDate      DateTime     @db.Date
+  email          String
+  telegram       String
+  githubUrl      String
+  websiteUrl     String?
+  /// Портрет в полном разрешении внутри apps/api/assets
+  photoFile      String
+  /// Уменьшенная копия для PHOTO внутри .vcf — большой файл ломает часть клиентов
+  photoFileVcard String
+  resumeFileRu   String
+  resumeFileEn   String?
+  availability   Availability @default(OPEN)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  translations ProfileTranslation[]
+  socials      SocialLink[]
+  stats        ProfileStat[]
+
+  @@map("profiles")
+}
+
+model ProfileTranslation {
+  id               String  @id @default(cuid())
+  profileId        String
+  locale           Locale
+  /// «Александр Лукин» / «Aleksandr Lukin»
+  fullName         String
+  /// «ЛУКИН» / «LUKIN» — гигантский вордмарк в первом экране
+  wordmark         String
+  /// «Full-Stack разработчик»
+  headline         String
+  /// Одна строка-крючок под именем
+  tagline          String
+  /// Блок «о себе»
+  summary          String
+  /// Витринная строка «Краснодар · удалённо»
+  location         String
+  /// Структурированный адрес для ADR внутри vCard — парсить `location` было бы хаком
+  city             String
+  country          String
+  /// «Рассчитываю на позицию уровня middle»
+  seniority        String
+  /// Подпись под статусом готовности
+  availabilityNote String
+  profile          Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, locale])
+  @@index([locale])
+  @@map("profile_translations")
+}
+
+/// Три числа в первом экране: то, что рекрутер должен унести за 30 секунд.
+model ProfileStat {
+  id           String                   @id @default(cuid())
+  profileId    String
+  key          String
+  /// «≈10 000», «5», «18»
+  value        String
+  order        Int                      @default(0)
+  profile      Profile                  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  translations ProfileStatTranslation[]
+
+  @@unique([profileId, key])
+  @@index([profileId, order])
+  @@map("profile_stats")
+}
+
+model ProfileStatTranslation {
+  id     String      @id @default(cuid())
+  statId String
+  locale Locale
+  label  String
+  stat   ProfileStat @relation(fields: [statId], references: [id], onDelete: Cascade)
+
+  @@unique([statId, locale])
+  @@map("profile_stat_translations")
+}
+
+model SocialLink {
+  id        String     @id @default(cuid())
+  profileId String
+  kind      SocialKind
+  /// «GitHub», «Telegram» — имена собственные, перевод не нужен
+  label     String
+  handle    String
+  url       String
+  order     Int        @default(0)
+  /// Показывать в vCard как отдельное поле URL
+  inVcard   Boolean    @default(true)
+  profile   Profile    @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, kind])
+  @@index([profileId, order])
+  @@map("social_links")
+}
+
+// ── Навыки ───────────────────────────────────────────────────────────────────
+
+model SkillCategory {
+  id           String                     @id @default(cuid())
+  key          String                     @unique
+  order        Int                        @default(0)
+  skills       Skill[]
+  translations SkillCategoryTranslation[]
+
+  @@map("skill_categories")
+}
+
+model SkillCategoryTranslation {
+  id         String        @id @default(cuid())
+  categoryId String
+  locale     Locale
+  label      String
+  category   SkillCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, locale])
+  @@map("skill_category_translations")
+}
+
+/// Названия технологий — имена собственные, поэтому таблицы переводов нет.
+model Skill {
+  id         String        @id @default(cuid())
+  categoryId String
+  name       String
+  level      SkillLevel    @default(WORKING)
+  /// Год начала работы с технологией — из него считается стаж на витрине
+  since      Int?
+  order      Int           @default(0)
+  category   SkillCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([categoryId, name])
+  @@index([categoryId, order])
+  @@map("skills")
+}
+
+// ── Проекты ──────────────────────────────────────────────────────────────────
+
+model Project {
+  id           String               @id @default(cuid())
+  slug         String               @unique
+  kind         ProjectKind          @default(SIDE)
+  year         Int?
+  url          String?
+  repoUrl      String?
+  /// Технологический стек — имена собственные, перевод не нужен
+  stack        String[]
+  featured     Boolean              @default(false)
+  order        Int                  @default(0)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  translations ProjectTranslation[]
+
+  @@index([featured, order])
+  @@map("projects")
+}
+
+model ProjectTranslation {
+  id         String   @id @default(cuid())
+  projectId  String
+  locale     Locale
+  title      String
+  /// «Разработчик», «Второй исследователь»
+  role       String
+  /// Одно предложение для карточки
+  summary    String
+  /// Развёрнутое описание
+  body       String
+  /// Буллеты — value-объекты перевода
+  highlights String[]
+  /// [{ value, label }] — витринные цифры проекта; форма проверяется zod
+  metrics    Json     @default("[]")
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, locale])
+  @@index([locale])
+  @@map("project_translations")
+}
+
+// ── Исследования ─────────────────────────────────────────────────────────────
+
+model Research {
+  id           String                @id @default(cuid())
+  slug         String                @unique
+  year         Int
+  /// «Егор Цыб» — имя собственное
+  lead         String?
+  /// «DSR Etude 1, 35B A4B»
+  artifact     String?
+  url          String?
+  order        Int                   @default(0)
+  translations ResearchTranslation[]
+
+  @@map("research")
+}
+
+model ResearchTranslation {
+  id           String   @id @default(cuid())
+  researchId   String
+  locale       Locale
+  title        String
+  subtitle     String
+  /// «Второй исследователь»
+  role         String
+  abstract     String
+  /// Личный вклад — то, что рекрутер ищет в командной работе
+  contribution String
+  /// Итог: «технический отчёт v1.3»
+  outcome      String?
+  /// [{ title, body }] — value-объекты перевода; форма проверяется zod
+  highlights   Json     @default("[]")
+  research     Research @relation(fields: [researchId], references: [id], onDelete: Cascade)
+
+  @@unique([researchId, locale])
+  @@index([locale])
+  @@map("research_translations")
+}
+
+// ── Образование и языки ──────────────────────────────────────────────────────
+
+model Education {
+  id           String                 @id @default(cuid())
+  key          String                 @unique
+  /// Год поступления. Необязателен: пустое поле честнее выдуманной даты.
+  fromYear     Int?
+  toYear       Int?
+  url          String?
+  order        Int                    @default(0)
+  translations EducationTranslation[]
+
+  @@map("education")
+}
+
+model EducationTranslation {
+  id          String    @id @default(cuid())
+  educationId String
+  locale      Locale
+  org         String
+  faculty     String?
+  degree      String
+  note        String?
+  education   Education @relation(fields: [educationId], references: [id], onDelete: Cascade)
+
+  @@unique([educationId, locale])
+  @@map("education_translations")
+}
+
+model LanguageSkill {
+  id           String                     @id @default(cuid())
+  /// ISO 639-1
+  code         String                     @unique
+  /// CEFR или «native»
+  level        String
+  order        Int                        @default(0)
+  translations LanguageSkillTranslation[]
+
+  @@map("language_skills")
+}
+
+model LanguageSkillTranslation {
+  id         String        @id @default(cuid())
+  languageId String
+  locale     Locale
+  name       String
+  note       String?
+  language   LanguageSkill @relation(fields: [languageId], references: [id], onDelete: Cascade)
+
+  @@unique([languageId, locale])
+  @@map("language_skill_translations")
+}
+
+// ── Входящие сообщения ───────────────────────────────────────────────────────
+
+model ContactMessage {
+  id        String        @id @default(cuid())
+  name      String
+  email     String
+  company   String?
+  message   String
+  locale    Locale        @default(RU)
+  status    ContactStatus @default(NEW)
+  /// SHA-256 от IP + соли: даёт защиту от спама без хранения самого адреса
+  senderKey String?
+  userAgent String?
+  createdAt DateTime      @default(now())
+
+  @@index([status, createdAt])
+  @@index([senderKey, createdAt])
+  @@map("contact_messages")
+}
+
+// ── Аналитика визитки ────────────────────────────────────────────────────────
+
+/// Обезличенные события: ни IP, ни cookie — только тип, локаль и час.
+model CardEvent {
+  id        String        @id @default(cuid())
+  type      CardEventType
+  locale    Locale        @default(RU)
+  /// utm_source или referrer host — чтобы понимать, откуда пришли
+  source    String?
+  createdAt DateTime      @default(now())
+
+  @@index([type, createdAt])
+  @@map("card_events")
+}

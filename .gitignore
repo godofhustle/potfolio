@@ -1,0 +1,48 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# build output
+next-env.d.ts
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+
+# generated code (Prisma Client, типы GraphQL-операций)
+apps/api/src/generated/
+apps/web/src/lib/gql/generated/
+# apps/api/schema.gql намеренно НЕ игнорируется: SDL — это контракт между
+# бэкендом и витриной, и его изменения должны быть видны в диффе.
+
+# assets synced from /assets by scripts/sync-assets.mjs
+apps/web/public/portrait.jpg
+apps/web/public/aleksandr-lukin-cv-ru.pdf
+apps/api/src/assets/
+
+# env
+.env
+.env.*
+!.env.example
+
+# test & tooling
+coverage/
+.eslintcache
+playwright-report/
+test-results/
+
+# editors / os
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# AI assistants (локальные настройки)
+.claude/settings.local.json

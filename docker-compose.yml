@@ -1,0 +1,127 @@
+# Полный стек одной командой: `docker compose up -d --build`.
+#
+# Для локальной разработки достаточно поднять только базу:
+#   docker compose up -d postgres && pnpm dev
+name: cv-lukin
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: cv-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cv}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cv_local_password}
+      POSTGRES_DB: ${POSTGRES_DB:-cv}
+      # Ускоряет initdb и делает сравнение строк предсказуемым
+      POSTGRES_INITDB_ARGS: '--encoding=UTF8 --locale=C'
+    ports:
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # Без -d проверка проходит даже когда нужной базы ещё нет
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-cv} -d ${POSTGRES_DB:-cv}']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # Одноразовый сервис: применяет миграции и засевает контент, затем выходит.
+  # Так production-образ API остаётся без CLI Prisma и tsx, а схема всё равно
+  # приводится в актуальное состояние до первого запроса.
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: migrator
+    container_name: cv-migrate
+    restart: 'no'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cv}:${POSTGRES_PASSWORD:-cv_local_password}@postgres:5432/${POSTGRES_DB:-cv}?schema=public
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: runner
+    container_name: cv-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      API_PORT: 4000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cv}:${POSTGRES_PASSWORD:-cv_local_password}@postgres:5432/${POSTGRES_DB:-cv}?schema=public
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://localhost:3000}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:4000}
+      CONTACT_HASH_SALT: ${CONTACT_HASH_SALT:?задайте CONTACT_HASH_SALT в .env}
+      # Песочница Apollo и интроспекция включены сознательно: схема этого API —
+      # часть портфолио, и техническому читателю полезно открыть /graphql и
+      # посмотреть её руками. Данные тут и так публичные — это резюме.
+      # От перебора защищают лимитер и ограничение стоимости запроса.
+      GRAPHQL_PLAYGROUND: ${GRAPHQL_PLAYGROUND:-true}
+    ports:
+      - '${API_PORT:-4000}:4000'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      target: runner
+      args:
+        # Публичные переменные Next.js вшиваются в бандл на этапе сборки,
+        # поэтому приезжают аргументом, а не переменной окружения.
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:4000}
+        NEXT_PUBLIC_SITE_URL: ${PUBLIC_WEB_URL:-http://localhost:3000}
+    container_name: cv-web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      WEB_PORT: 3000
+      # Внутри сети Docker сервер Next.js ходит в API по имени сервиса
+      API_INTERNAL_URL: http://api:4000
+      NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:4000}
+      NEXT_PUBLIC_SITE_URL: ${PUBLIC_WEB_URL:-http://localhost:3000}
+      REVALIDATE_TOKEN: ${REVALIDATE_TOKEN:-}
+    ports:
+      - '${WEB_PORT:-3000}:3000'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+volumes:
+  postgres-data:
+    name: cv-postgres-data

@@ -1,0 +1,54 @@
+{
+  "name": "cv-lukin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Цифровая визитка Александра Лукина — NestJS + GraphQL + Prisma + Next.js в Docker",
+  "license": "MIT",
+  "packageManager": "pnpm@10.10.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "postinstall": "node scripts/sync-assets.mjs",
+    "sync:assets": "node scripts/sync-assets.mjs",
+    "dev": "node scripts/with-env.mjs concurrently -n api,web -c magenta,cyan \"pnpm --filter @cv/api dev\" \"pnpm --filter @cv/web dev\"",
+    "dev:api": "node scripts/with-env.mjs pnpm --filter @cv/api dev",
+    "dev:web": "node scripts/with-env.mjs pnpm --filter @cv/web dev",
+    "build": "pnpm --filter @cv/api build && pnpm --filter @cv/web build",
+    "start": "node scripts/with-env.mjs concurrently -n api,web -c magenta,cyan \"pnpm --filter @cv/api start\" \"pnpm --filter @cv/web start\"",
+    "lint": "pnpm -r lint",
+    "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md,yml,yaml,css}\" && pnpm --filter @cv/api db:format",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,mjs,json,md,yml,yaml,css}\"",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "test:e2e": "pnpm --filter @cv/api test:e2e",
+    "codegen": "pnpm --filter @cv/web codegen",
+    "db:generate": "pnpm --filter @cv/api db:generate",
+    "db:migrate": "pnpm --filter @cv/api db:migrate",
+    "db:push": "pnpm --filter @cv/api db:push",
+    "db:seed": "pnpm --filter @cv/api db:seed",
+    "db:studio": "pnpm --filter @cv/api db:studio",
+    "db:reset": "pnpm --filter @cv/api db:reset",
+    "docker:up": "docker compose up -d --build",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f",
+    "docker:reset": "docker compose down -v && docker compose up -d --build",
+    "check:contrast": "node scripts/check-contrast.mjs",
+    "verify": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:contrast && pnpm check:fonts && pnpm test",
+    "check:fonts": "node scripts/check-og-fonts.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "dotenv": "^17.4.2",
+    "prettier": "^3.6.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@apollo/protobufjs",
+      "@prisma/client",
+      "@prisma/engines",
+      "esbuild",
+      "unrs-resolver"
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+# NestJS build
+dist/
+*.tsbuildinfo
+
+# тесты
+coverage/
+
+# Prisma Client генерируется при сборке (prisma generate)
+src/generated/
+# schema.gql намеренно НЕ игнорируем: SDL — контракт для кодогенерации витрины.
+
+# assets, синкаемые scripts/sync-assets.mjs
+src/assets/
+
+# env-файлы
+.env
+.env.*
+!.env.example
